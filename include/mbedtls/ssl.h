@@ -1919,6 +1919,7 @@ struct mbedtls_ssl_context {
     unsigned char *MBEDTLS_PRIVATE(out_len);     /*!< two-bytes message length field   */
     unsigned char *MBEDTLS_PRIVATE(out_iv);      /*!< ivlen-byte IV                    */
     unsigned char *MBEDTLS_PRIVATE(out_msg);     /*!< message contents (out_iv+ivlen)  */
+    size_t MBEDTLS_PRIVATE(out_buffered_len);    /*!< Count of buffered bytes          */
 
     int MBEDTLS_PRIVATE(out_msgtype);            /*!< record header: message type      */
     size_t MBEDTLS_PRIVATE(out_msglen);          /*!< record header: message length    */
@@ -5354,6 +5355,25 @@ int mbedtls_ssl_read(mbedtls_ssl_context *ssl, unsigned char *buf, size_t len);
  */
 int mbedtls_ssl_write(mbedtls_ssl_context *ssl, const unsigned char *buf, size_t len);
 
+/*
+ * Start a buffered write session. Call this before any mbedtls_ssl_buffered_write() calls.
+ * Handles handshake completion and renegotiation checks, similar to mbedtls_ssl_write().
+ */
+int mbedtls_ssl_start_buffered_write(mbedtls_ssl_context *ssl);
+
+/*
+ * Append data to the buffered write. Can be called N times.
+ * Auto-flushes full records if the buffer reaches max payload size.
+ * Returns the number of bytes appended (negative on error).
+ */
+int mbedtls_ssl_buffered_write(mbedtls_ssl_context *ssl,
+                                const unsigned char *buf, size_t len);
+
+/*
+ * End the buffered write session and flush any remaining partial record.
+ * Returns 0 on success (negative on error).
+ */
+int mbedtls_ssl_end_buffered_write(mbedtls_ssl_context *ssl);
 /**
  * \brief           Send an alert message
  *

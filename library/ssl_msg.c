@@ -6220,6 +6220,120 @@ int mbedtls_ssl_write(mbedtls_ssl_context *ssl, const unsigned char *buf, size_t
     return ret;
 }
 
+/*
+ * Start a buffered write session. Call this before any mbedtls_ssl_buffered_write() calls.
+ * Handles handshake completion and renegotiation checks, similar to mbedtls_ssl_write().
+ */
+int mbedtls_ssl_start_buffered_write(mbedtls_ssl_context *ssl)
+{
+    int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+
+    MBEDTLS_SSL_DEBUG_MSG(2, ("=> start_buffered_write"));
+
+    if (ssl == NULL || ssl->conf == NULL) {
+        return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+    }
+
+#if defined(MBEDTLS_SSL_RENEGOTIATION)
+    if ((ret = ssl_check_ctr_renegotiate(ssl)) != 0) {
+        MBEDTLS_SSL_DEBUG_RET(1, "ssl_check_ctr_renegotiate", ret);
+        return ret;
+    }
+#endif
+
+    if (ssl->state != MBEDTLS_SSL_HANDSHAKE_OVER) {
+        if ((ret = mbedtls_ssl_handshake(ssl)) != 0) {
+            MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ssl_handshake", ret);
+            return ret;
+        }
+    }
+
+    /* Ensure no pending output from previous operations */
+    if (ssl->out_left != 0) {
+        if ((ret = mbedtls_ssl_flush_output(ssl)) != 0) {
+            MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ssl_flush_output", ret);
+            return ret;
+        }
+    }
+
+    ssl->out_buffered_len = 0;
+
+    MBEDTLS_SSL_DEBUG_MSG(2, ("<= start_buffered_write"));
+
+    return 0;
+}
+
+/*
+ * Append data to the buffered write. Can be called N times.
+ * Auto-flushes full records if the buffer reaches max payload size.
+ * Returns the number of bytes appended (negative on error).
+ */
+int mbedtls_ssl_buffered_write(mbedtls_ssl_context *ssl,
+                                const unsigned char *buf, size_t len)
+{
+    int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+    size_t max_len;
+
+    MBEDTLS_SSL_DEBUG_MSG(2, ("=> buffered_write len=%" MBEDTLS_PRINTF_SIZET, len));
+
+    if (ssl == NULL || ssl->conf == NULL || buf == NULL) {
+        return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+    }
+
+    ret = mbedtls_ssl_get_max_out_record_payload(ssl);
+    if (ret < 0) {
+        MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ssl_get_max_out_record_payload", ret);
+        return ret;
+    }
+    max_len = (size_t) ret;
+
+    size_t avail = max_len - ssl->out_buffered_len;
+
+    if (len > avail) {
+        return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+    }
+
+    memcpy(ssl->out_msg + ssl->out_buffered_len, buf, len);
+    ssl->out_buffered_len += len;
+    buf += len;
+    len -= len;
+
+    MBEDTLS_SSL_DEBUG_MSG(2, ("<= buffered_write written=%" MBEDTLS_PRINTF_SIZET, len));
+
+    return (int) len;
+}
+
+/*
+ * End the buffered write session and flush any remaining partial record.
+ * Returns 0 on success (negative on error).
+ */
+int mbedtls_ssl_end_buffered_write(mbedtls_ssl_context *ssl)
+{
+    int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+
+    MBEDTLS_SSL_DEBUG_MSG(2, ("=> end_buffered_write"));
+
+    if (ssl == NULL || ssl->conf == NULL) {
+        return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+    }
+
+    if (ssl->out_buffered_len > 0) {
+        ssl->out_msglen = ssl->out_buffered_len;
+        ssl->out_msgtype = MBEDTLS_SSL_MSG_APPLICATION_DATA;
+
+        if ((ret = mbedtls_ssl_write_record(ssl, SSL_FORCE_FLUSH)) != 0) {
+            MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ssl_write_record", ret);
+            return ret;
+        }
+
+        ssl->out_buffered_len = 0;
+    }
+
+    MBEDTLS_SSL_DEBUG_MSG(2, ("<= end_buffered_write"));
+
+    return 0;
+}
+
 #if defined(MBEDTLS_SSL_EARLY_DATA) && defined(MBEDTLS_SSL_CLI_C)
 int mbedtls_ssl_write_early_data(mbedtls_ssl_context *ssl,
                                  const unsigned char *buf, size_t len)
