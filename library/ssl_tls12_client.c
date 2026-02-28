@@ -2796,6 +2796,11 @@ static int ssl_write_client_key_exchange(mbedtls_ssl_context *ssl)
         unsigned char *own_pubkey = ssl->out_msg + header_len + 1;
         unsigned char *end = ssl->out_msg + MBEDTLS_SSL_OUT_CONTENT_LEN;
         size_t own_pubkey_max_len = (size_t) (end - own_pubkey);
+        // Trim the maximum length so the response can be transported through
+        // secure manager PSA IPC.
+        if (own_pubkey_max_len > PSA_EXPORT_PUBLIC_KEY_MAX_SIZE ) {
+            own_pubkey_max_len = PSA_EXPORT_PUBLIC_KEY_MAX_SIZE;
+        }
         size_t own_pubkey_len;
 
         status = psa_export_public_key(handshake->xxdh_psa_privkey,
