@@ -1195,12 +1195,17 @@ hmac_failed_etm_disabled:
          * Encrypt and authenticate
          */
 #if defined(MBEDTLS_USE_PSA_CRYPTO)
+        // Trim the maximum length so the response can be transported through
+        // secure manager PSA IPC
+        size_t ciphertext_buffer_size = rec->buf_len - (data - rec->buf);
+        size_t ciphertext_size_max = PSA_AEAD_ENCRYPT_OUTPUT_MAX_SIZE(rec->data_len);
+        if (ciphertext_buffer_size > ciphertext_size_max) ciphertext_buffer_size = ciphertext_size_max;
         status = psa_aead_encrypt(transform->psa_key_enc,
                                   transform->psa_alg,
                                   iv, transform->ivlen,
                                   add_data, add_data_len,
                                   data, rec->data_len,
-                                  data, rec->buf_len - (data - rec->buf),
+                                  data, ciphertext_buffer_size,
                                   &rec->data_len);
 
         if (status != PSA_SUCCESS) {
