@@ -709,6 +709,12 @@ static int ecdsa_sign_psa(mbedtls_svc_key_id_t key_id, mbedtls_md_type_t md_alg,
     key_bits = psa_get_key_bits(&key_attr);
     psa_reset_key_attributes(&key_attr);
 
+    // Trim the maximum length so the response can be transported through
+    // secure manager PSA IPC.
+    if (sig_size > PSA_SIGNATURE_MAX_SIZE) {
+        sig_size = PSA_SIGNATURE_MAX_SIZE;
+    }
+
     status = psa_sign_hash(key_id,
                            PSA_ALG_DETERMINISTIC_ECDSA(mbedtls_md_psa_alg_from_type(md_alg)),
                            hash, hash_len, sig, sig_size, sig_len);
