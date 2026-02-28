@@ -1593,6 +1593,11 @@ int mbedtls_ssl_tls13_generate_and_write_xxdh_key_exchange(
     }
 
     /* Export the public part of the ECDH/FFDH private key from PSA. */
+    // Trim the maximum length so the response can be transported through
+    // secure manager PSA IPC.
+    if (buf_size > PSA_EXPORT_PUBLIC_KEY_MAX_SIZE ) {
+        buf_size = PSA_EXPORT_PUBLIC_KEY_MAX_SIZE;
+    }
     status = psa_export_public_key(handshake->xxdh_psa_privkey,
                                    buf, buf_size,
                                    &own_pubkey_len);
