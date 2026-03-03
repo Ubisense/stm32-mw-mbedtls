@@ -178,6 +178,7 @@ int mbedtls_ssl_tls13_hkdf_expand_label(
                                 hkdf_label,
                                 &hkdf_label_len);
 
+#if defined(MBEDTLS_PSA_HAS_SEPARATE_HKDF_EXTRACT_EXPAND)
     status = psa_key_derivation_setup(&operation, PSA_ALG_HKDF_EXPAND(hash_alg));
 
     if (status != PSA_SUCCESS) {
@@ -215,6 +216,19 @@ cleanup:
     status = (status == PSA_SUCCESS ? abort_status : status);
     mbedtls_platform_zeroize(hkdf_label, hkdf_label_len);
     return PSA_TO_MBEDTLS_ERR(status);
+
+#else
+    (void)operation;
+    (void)abort_status;
+    (void)status;
+    /* Fallback to software HKDF-Expand (uses HMAC, which offloads hashes to PSA) */
+    mbedtls_md_type_t md_type = mbedtls_md_type_from_psa_alg(hash_alg);
+    const mbedtls_md_info_t *md = mbedtls_md_info_from_type(md_type);
+    if (md == NULL) {
+        return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+    }
+    return mbedtls_hkdf_expand(md, secret, secret_len, hkdf_label, hkdf_label_len, buf, buf_len);
+#endif
 }
 
 MBEDTLS_CHECK_RETURN_CRITICAL
@@ -380,6 +394,7 @@ int mbedtls_ssl_tls13_evolve_secret(
         l_input_len = hlen;
     }
 
+#if defined(MBEDTLS_PSA_HAS_SEPARATE_HKDF_EXTRACT_EXPAND)
     status = psa_key_derivation_setup(&operation,
                                       PSA_ALG_HKDF_EXTRACT(hash_alg));
 
@@ -411,6 +426,15 @@ int mbedtls_ssl_tls13_evolve_secret(
     if (status != PSA_SUCCESS) {
         goto cleanup;
     }
+#else
+    /* Fallback to software HKDF-Extract (uses HMAC, which offloads hashes to PSA) */
+    mbedtls_md_type_t md_type = mbedtls_md_type_from_psa_alg(hash_alg);
+    const mbedtls_md_info_t *md = mbedtls_md_info_from_type(md_type);
+    if (md == NULL) {
+        return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+    }
+    return mbedtls_hkdf_extract(md, tmp_secret, hlen, l_input, l_input_len, secret_new);
+#endif
 
 cleanup:
     abort_status = psa_key_derivation_abort(&operation);
